@@ -195,7 +195,7 @@
       });
       renderStatus = "渲染完成";
     } catch (err) {
-      if (typeof err === "string" && err.includes("Canceled")) {
+      if (err === "Canceled") {
         renderStatus = "渲染取消";
         renderProgress = 100;
         isRendering = false;
@@ -364,7 +364,7 @@
         </div>
 
         {#if renderError}
-          <p class="form-error">{renderError}</p>
+          <p class="form-error" role="alert">{renderError}</p>
         {/if}
         {#if renderStatus}
           <p class="form-status">{renderStatus}</p>

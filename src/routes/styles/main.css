@@ -481,6 +481,8 @@ select option {
 }
 
 .modal {
+    max-height: 90vh;
+    overflow-y: auto;
     width: min(680px, 100%);
     background: #0f172a;
     border: 1px solid #1f2937;
@@ -560,6 +562,11 @@ select option {
 }
 
 .form-error {
+    max-height: 30vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
     margin: 0;
     color: #fca5a5;
     background: rgba(153, 27, 27, 0.2);

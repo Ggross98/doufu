@@ -1,7 +1,7 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 mod types;
 use crate::types::Region;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -70,6 +70,33 @@ async fn render_video(
 fn cancel_render(cancel_flag: tauri::State<Arc<AtomicBool>>) -> Result<(), String> {
     cancel_flag.store(true, Ordering::Relaxed);
     Ok(())
+}
+
+// Keep draining even after reaching the display limit so FFmpeg never blocks.
+fn read_diagnostics(mut stderr: impl Read) -> std::io::Result<String> {
+    const LIMIT: usize = 64 * 1024;
+    let mut tail = Vec::new();
+    let mut buf = [0; 8192];
+    let mut truncated = false;
+    loop {
+        let n = match stderr.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        tail.extend_from_slice(&buf[..n]);
+        if tail.len() > LIMIT {
+            tail.drain(..tail.len() - LIMIT);
+            truncated = true;
+        }
+    }
+    let log = String::from_utf8_lossy(&tail);
+    Ok(if truncated {
+        format!("（仅显示最后 64 KiB 日志）\n{}", log.trim())
+    } else {
+        log.trim().to_owned()
+    })
 }
 
 fn render_video_internal(
@@ -223,7 +250,9 @@ fn render_video_internal(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to start ffmpeg: {}", e))?;
+        .map_err(|e| format!("无法启动 FFmpeg，请检查安装和 PATH 设置。\n{}", e))?;
+    let stderr = child.stderr.take().ok_or("Failed to open stderr")?;
+    let diagnostics = std::thread::spawn(move || read_diagnostics(stderr));
     let stdout = child.stdout.take().ok_or("Failed to open stdout")?;
     let reader = BufReader::new(stdout);
 
@@ -232,6 +261,8 @@ fn render_video_internal(
         if cancel_flag.load(Ordering::Relaxed) {
             // Terminate the FFmpeg process
             let _ = child.kill();
+            let _ = child.wait();
+            let _ = diagnostics.join();
             return Err("Canceled".into());
         }
 
@@ -253,10 +284,16 @@ fn render_video_internal(
     }
 
     let status = child.wait().map_err(|e| e.to_string())?;
+    let log = diagnostics.join();
     if status.success() {
         Ok(())
     } else {
-        // 也可以从 child.stderr 获取详细错误
-        Err("FFmpeg render failed".into())
+        let detail = match log {
+            Ok(Ok(text)) if !text.is_empty() => text,
+            Ok(Ok(_)) => "FFmpeg 未输出错误详情。".to_owned(),
+            Ok(Err(e)) => format!("无法读取 FFmpeg 日志：{}", e),
+            Err(_) => "FFmpeg 日志读取线程异常退出。".to_owned(),
+        };
+        Err(format!("FFmpeg 渲染失败（{}）\n{}", status, detail))
     }
 }
