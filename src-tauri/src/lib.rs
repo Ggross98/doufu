@@ -1,6 +1,7 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 mod pdf;
 mod project;
+mod screenshot;
 mod types;
 use crate::types::Region;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -39,6 +40,7 @@ pub fn run() {
             cancel_render,
             project::save_project,
             project::load_project,
+            screenshot::save_screenshot,
             pdf::import_pdf,
             pdf::cancel_pdf_import,
             pdf::clear_pdf

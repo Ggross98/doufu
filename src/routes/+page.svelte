@@ -246,6 +246,7 @@
       {tab}
       {busy}
       {importPdf}
+      {withProjectLock}
       bind:showRenderModal
       bind:isRendering
     />

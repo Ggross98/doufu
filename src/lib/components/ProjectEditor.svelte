@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { open, confirm } from "@tauri-apps/plugin-dialog";
+  import { open, confirm, save } from "@tauri-apps/plugin-dialog";
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
   import type { HistoryAction } from "$lib/editHistory.svelte";
   import type { Project } from "$lib/project";
@@ -28,6 +28,7 @@
     imageFilter,
     pdfFilter,
     REGION_COLOR,
+    screenshotPath,
   } from "$lib/utils";
 
   let {
@@ -36,12 +37,14 @@
     showRenderModal = $bindable(false),
     isRendering = $bindable(false),
     importPdf,
+    withProjectLock,
   }: {
     tab: ProjectTab;
     busy: boolean;
     showRenderModal: boolean;
     isRendering: boolean;
     importPdf: (id: number, path: string, expectedPages?: number) => Promise<string[]>;
+    withProjectLock: (action: () => Promise<void>) => Promise<void>;
   } = $props();
 
   let audioRef = $state<HTMLAudioElement | null>(null);
@@ -281,28 +284,34 @@
   }
 
   function exportRegion(region: Region) {
-    void exportRegionAsync(tab, region);
+    void withProjectLock(() => exportRegionAsync(tab, region));
   }
 
   async function exportRegionAsync(source: ProjectTab, region: Region) {
     const imgPath = source.scoreImages[region.pageIndex];
     if (!imgPath) return;
 
-    const pdfPath = source.scorePdf?.path;
+    const path = await save({
+      title: "导出截图",
+      defaultPath: screenshotPath(source.path, imgPath, source.scorePdf?.path, region),
+      filters: [{ name: "PNG 图片", extensions: ["png"] }],
+    });
+    if (!path) return;
+    if (!/\.png$/i.test(path)) throw new Error("请使用 .png 扩展名保存截图。");
+
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.src = toUrl(imgPath);
 
     try {
       await img.decode();
-    } catch (err) {
-      source.message = "图片解码失败，无法导出截图";
-      return;
+    } catch {
+      throw new Error("图片解码失败，无法导出截图。");
     }
 
     const naturalW = img.naturalWidth;
     const naturalH = img.naturalHeight;
-    if (!naturalW || !naturalH) return;
+    if (!naturalW || !naturalH) throw new Error("谱面图片尺寸无效，无法导出截图。");
 
     const x = Math.floor(clamp(region.x, 0, 1) * naturalW);
     const y = Math.floor(clamp(region.y, 0, 1) * naturalH);
@@ -319,21 +328,14 @@
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) throw new Error("无法创建截图画布。");
     ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
 
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const base = fileName(pdfPath ?? imgPath).replace(/\.[^.]+$/, "") +
-        (pdfPath ? `_p${region.pageIndex + 1}` : "");
-      const safeLabel = (region.label || "region").replace(/[^\w-]+/g, "_");
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${base}_${safeLabel}.png`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }, "image/png");
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("PNG 编码失败，无法导出截图。");
+    await invoke("save_screenshot", await blob.arrayBuffer(), {
+      headers: { "X-Screenshot-Path": encodeURIComponent(path) },
+    });
   }
 
   function handleFilterChange(value: RegionFilter) {

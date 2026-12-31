@@ -32,6 +32,21 @@ export function fileName(path: string) {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+export function screenshotPath(
+  projectPath: string | null,
+  imagePath: string,
+  pdfPath: string | undefined,
+  region: Region,
+) {
+  const score = pdfPath ?? imagePath;
+  const source = projectPath ?? score;
+  const folder = source.slice(0, source.length - fileName(source).length);
+  const base = fileName(score).replace(/\.[^.]+$/, "") +
+    (pdfPath ? `_p${region.pageIndex + 1}` : "");
+  const safeLabel = (region.label || "region").replace(/[^\w-]+/g, "_");
+  return `${folder}${base}_${safeLabel}.png`;
+}
+
 export function formatSeconds(value?: number) {
   if (value == null || Number.isNaN(value)) return "-";
   const v = Math.max(0, value);
