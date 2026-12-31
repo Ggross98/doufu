@@ -1,4 +1,5 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod project;
 mod types;
 use crate::types::Region;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,7 +26,13 @@ pub fn run() {
         .manage(cancel_flag.clone())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![greet, render_video, cancel_render])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            render_video,
+            cancel_render,
+            project::save_project,
+            project::load_project
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { save } from "@tauri-apps/plugin-dialog";
   import type { Region } from "$lib/types";
 
@@ -22,18 +22,21 @@
 
   let audioEl: HTMLAudioElement | null = null;
   let renderProgress: number = 0;
-  let unlisten: (() => void) | undefined;
 
-  let showRenderModal = false;
+  export let showRenderModal = false;
+  export let targetWidth: number;
+  export let targetHeight: number;
+  export let videoEncoder: string;
+  export let audioEncoder: string;
+  export let resumeAt: number;
+  export let busy: boolean;
+  export let onSeek: (time: number) => void;
+
   let outputPath = "";
-  let targetWidth = 1920;
-  let targetHeight = 1080;
-  let videoEncoder = "libx264";
-  let audioEncoder = "aac";
   let audioDuration = 0;
   let renderStatus = "";
   let renderError = "";
-  let isRendering = false;
+  export let isRendering = false;
 
   $: renderProgressValue = Number.isFinite(renderProgress)
     ? Math.min(100, Math.max(0, renderProgress))
@@ -88,14 +91,9 @@
     renderProgress = event.payload;
   };
 
-  onMount(async () => {
-    unlisten = await listen<number>("render-progress", eventHandler);
-  });
-
-  onDestroy(() => {
-    if (unlisten) {
-      unlisten();
-    }
+  onMount(() => {
+    const unlisten = listen<number>("render-progress", eventHandler);
+    return () => { void unlisten.then((stop) => stop()); };
   });
 
   function openRenderModal() {
@@ -217,7 +215,7 @@
 </script>
 
 {#if audioFile}
-  <footer class="audio-bar">
+  <footer class="audio-bar" inert={busy || showRenderModal}>
     <div class="audio-inner">
       <div class="audio-info">
         <span class="muted">当前时间：{formatSeconds(audioTime)}</span>
@@ -228,7 +226,11 @@
         src={toUrl(audioFile)}
         class="audio"
         bind:this={audioEl}
-        on:loadedmetadata={updateAudioDuration}
+        on:loadedmetadata={() => {
+          updateAudioDuration();
+          if (audioEl && resumeAt > 0) audioEl.currentTime = Math.min(resumeAt, audioDuration);
+        }}
+        on:seeked={(e) => onSeek(e.currentTarget.currentTime)}
         on:durationchange={updateAudioDuration}
         on:play={onPlay}
         on:pause={onPause}
@@ -251,6 +253,7 @@
 {#if showRenderModal}
   <div
     class="modal-backdrop"
+    inert={busy}
     on:click={() => {
       if (!isRendering) closeRenderModal();
     }}
@@ -261,7 +264,7 @@
           <h3>渲染视频</h3>
           <p class="muted">设置输出路径与渲染参数</p>
         </div>
-        <button type="button" class="ghost" on:click={closeRenderModal}
+        <button type="button" class="ghost" disabled={isRendering} on:click={closeRenderModal}
           >关闭</button
         >
       </div>

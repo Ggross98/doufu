@@ -96,10 +96,12 @@
               step="0.1"
               value={region.start ?? ""}
               on:click|stopPropagation
-              on:input={(e) =>
+              on:input={(e) => {
+                const time = e.currentTarget.valueAsNumber;
                 onUpdateRegion(region.id, {
-                  start: Number((e.currentTarget as HTMLInputElement).value),
-                })}
+                  start: Number.isFinite(time) ? Math.max(0, time) : undefined,
+                });
+              }}
             />
             <button
               type="button"

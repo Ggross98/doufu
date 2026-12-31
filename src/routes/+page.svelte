@@ -1,6 +1,15 @@
 <script lang="ts">
-  import { open } from "@tauri-apps/plugin-dialog";
-  import { convertFileSrc } from "@tauri-apps/api/core";
+  import { open, confirm, message as showMessage } from "@tauri-apps/plugin-dialog";
+  import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import {
+    defaultRender,
+    pickProject,
+    pickSavePath,
+    readProject,
+    type Project,
+    type ProjectAction,
+  } from "$lib/project";
   import { onMount } from "svelte";
 
   import BottomBar from "$lib/components/BottomBar.svelte";
@@ -73,9 +82,126 @@
 
   const currentPlayingRegionId = $derived.by(() => currentPlaying?.id ?? null);
 
+  let projectPath = $state<string | null>(null);
+  let savedContent = $state<string | null>(null);
+  let busy = $state(false);
+  let render = $state({ ...defaultRender });
+  let showRenderModal = $state(false);
+  let isRendering = $state(false);
+  let audioKey = $state(0);
+  let resumeAt = $state(0);
+
+  // Navigation and playback are saved with the document, but do not dirty it.
+  const content = $derived({ scoreImages, audioFile, regions, render });
+  const fingerprint = $derived(JSON.stringify(content));
+  const dirty = $derived(savedContent !== null && savedContent !== fingerprint);
+  const projectName = $derived(projectPath ? fileName(projectPath) : "未命名工程");
+
   onMount(() => {
     tauriReady = true;
+    savedContent = fingerprint;
+    if (!isTauri()) return;
+    const listener = getCurrentWindow().onCloseRequested(async (event) => {
+      if (busy || isRendering) {
+        event.preventDefault();
+        return;
+      }
+      if (!dirty) return;
+      event.preventDefault();
+      await withProjectLock(async () => {
+        if (await canLeaveProject()) await getCurrentWindow().destroy();
+      });
+    });
+    return () => { void listener.then((unlisten) => unlisten()); };
   });
+
+  async function withProjectLock(action: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    message = "";
+    try {
+      await action();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      await showMessage(detail, { title: "工程操作失败", kind: "error" });
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveProject(saveAs = false) {
+    if (![render.targetWidth, render.targetHeight].every((n) => Number.isInteger(n) && n > 0)) {
+      throw new Error("请在「渲染视频」中将宽度和高度设为正整数后再保存。");
+    }
+    let path = projectPath;
+    if (saveAs || !path) {
+      path = await pickSavePath(projectPath ?? audioFile ?? scoreImages[0]);
+      if (!path) return false;
+    }
+    const project: Project = {
+      version: 1,
+      ...content,
+      activeImageIndex,
+      selectedRegionId,
+      regionFilter,
+      audioTime: audioRef?.readyState ? audioRef.currentTime : audioTime,
+    };
+    const snapshot = fingerprint;
+    await invoke("save_project", { path, project: $state.snapshot(project) });
+    projectPath = path;
+    savedContent = snapshot;
+    return true;
+  }
+
+  async function canLeaveProject() {
+    if (!dirty) return true;
+    const choice = await showMessage("是否保存「" + projectName + "」的更改？", {
+      title: "未保存的更改",
+      kind: "warning",
+      buttons: { yes: "保存", no: "不保存", cancel: "取消" },
+    });
+    if (choice === "保存" || choice === "Yes") return saveProject();
+    return choice === "不保存" || choice === "No";
+  }
+
+  function resetAudio(path: string | null, time = 0) {
+    audioRef?.pause();
+    stopAudioTimer();
+    isPlayingState = false;
+    audioFile = path;
+    audioTime = time;
+    resumeAt = time;
+    audioKey++;
+  }
+
+  function replaceProject(path: string | null, project?: Project, relinked = false) {
+    resetAudio(project?.audioFile ?? null, project?.audioTime);
+    projectPath = path;
+    scoreImages = project?.scoreImages ?? [];
+    scorePdf = null;
+    regions = project?.regions ?? [];
+    activeImageIndex = project?.activeImageIndex ?? 0;
+    selectedRegionId = project?.selectedRegionId ?? null;
+    regionFilter = project?.regionFilter ?? "current";
+    render = project?.render ?? { ...defaultRender };
+    savedContent = relinked ? "" : fingerprint;
+  }
+
+  function projectAction(action: ProjectAction) {
+    if (isRendering) return;
+    void withProjectLock(async () => {
+      if (action === "save" || action === "saveAs") {
+        await saveProject(action === "saveAs");
+      } else if (action === "new") {
+        if (await canLeaveProject()) replaceProject(null);
+      } else {
+        const path = await pickProject();
+        if (!path || !(await canLeaveProject())) return;
+        const result = await readProject(path);
+        if (result) replaceProject(path, result.project, result.relinked);
+      }
+    });
+  }
 
   const toUrl = (path: string) => convertFileSrc(path);
 
@@ -113,7 +239,18 @@
   });
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.target instanceof HTMLInputElement) return; // ignore when typing
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const action = e.code === "KeyS" ? (e.shiftKey ? "saveAs" : "save")
+        : e.code === "KeyO" ? "open" : e.code === "KeyN" ? "new" : null;
+      if (action) {
+        e.preventDefault();
+        if (!e.repeat && (!showRenderModal || action === "save" || action === "saveAs")) {
+          projectAction(action);
+        }
+      }
+      return;
+    }
+    if (busy || showRenderModal || e.altKey || e.target instanceof HTMLInputElement) return;
     const availableKeys = [
       "Space",
       "ArrowLeft",
@@ -179,32 +316,24 @@
 
     const files = Array.isArray(selection) ? selection : [selection];
     const hasPdf = files.some((f) => f.toLowerCase().endsWith(".pdf"));
-    const hasImg = files.some((f) => /\.(png|jpe?g|webp)$/i.test(f));
-
-    // if (hasPdf && files.length > 1) {
-    //   message = "PDF 仅支持单文件";
-    //   return;
-    // }
+    const hasImg = files.every((f) => /\.(png|jpe?g|webp)$/i.test(f));
 
     if (hasPdf) {
       message = "PDF 暂不支持，建议转换成图片后使用";
       return;
     }
 
-    if (!hasPdf && !hasImg) {
-      message = "请选择 PNG/JPG/WebP 或 PDF 文件";
+    if (!hasImg) {
+      message = "请选择 PNG/JPG/WebP 图片";
       return;
     }
 
-    if (hasPdf) {
-      scorePdf = files[0];
-      scoreImages = [];
-      activeImageIndex = 0;
-    } else {
-      scoreImages = files;
-      scorePdf = null;
-      activeImageIndex = 0;
-    }
+    if (regions.length && !(await confirm("更换谱面将清空当前工程的所有裁剪区域和时间点。", {
+      title: "更换谱面", kind: "warning", okLabel: "更换谱面", cancelLabel: "取消",
+    }))) return;
+    scoreImages = files;
+    scorePdf = null;
+    activeImageIndex = 0;
     regions = [];
     selectedRegionId = null;
   }
@@ -216,7 +345,7 @@
       filters: [audioFilter],
     });
     if (!selection) return;
-    audioFile = Array.isArray(selection) ? selection[0] : selection;
+    resetAudio(Array.isArray(selection) ? selection[0] : selection);
   }
 
   function countRegionsOnPage(pageIndex: number) {
@@ -371,12 +500,14 @@
 </script>
 
 <svelte:window on:keydown={handleKeyDown} />
-<main class="page">
+<main class="page" inert={busy || showRenderModal}>
   <HeaderBar
-    title="加载乐谱与音频"
-    hint="支持多张 PNG/JPG/WebP ， PDF 暂不支持，音频支持常见格式"
-    onPickScore={pickScore}
-    onPickAudio={pickAudio}
+    title={projectName}
+    path={projectPath}
+    {dirty}
+    onProject={projectAction}
+    onPickScore={() => withProjectLock(pickScore)}
+    onPickAudio={() => withProjectLock(pickAudio)}
   />
 
   <MessageBanner {message} />
@@ -441,17 +572,28 @@
   </section>
 </main>
 
-<BottomBar
-  {audioFile}
-  {toUrl}
-  {fileName}
-  {audioTime}
-  {formatSeconds}
-  {scoreImages}
-  {scorePdf}
-  {regions}
-  onPlay={handlePlay}
-  onPause={handlePause}
-  onEnded={handleEnded}
-  {bindAudio}
-/>
+{#key audioKey}
+  <BottomBar
+    {audioFile}
+    {toUrl}
+    {fileName}
+    {audioTime}
+    {formatSeconds}
+    {scoreImages}
+    {scorePdf}
+    {regions}
+    {resumeAt}
+    {busy}
+    bind:targetWidth={render.targetWidth}
+    bind:targetHeight={render.targetHeight}
+    bind:audioEncoder={render.audioEncoder}
+    bind:videoEncoder={render.videoEncoder}
+    bind:showRenderModal
+    bind:isRendering
+    onSeek={(time) => (audioTime = time)}
+    onPlay={handlePlay}
+    onPause={handlePause}
+    onEnded={handleEnded}
+    {bindAudio}
+  />
+{/key}
