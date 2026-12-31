@@ -528,16 +528,17 @@
 </script>
 
 <svelte:window on:keydown={handleKeyDown} />
-<main class="page" inert={busy || showRenderModal}>
-  <HeaderBar
-    title={projectName}
-    path={projectPath}
-    {dirty}
-    onProject={projectAction}
-    onPickScore={() => withProjectLock(pickScore)}
-    onPickAudio={() => withProjectLock(pickAudio)}
-  />
+<HeaderBar
+  title={projectName}
+  path={projectPath}
+  {dirty}
+  inert={busy || showRenderModal}
+  onProject={projectAction}
+  onPickScore={() => withProjectLock(pickScore)}
+  onPickAudio={() => withProjectLock(pickAudio)}
+/>
 
+<main class="page" inert={busy || showRenderModal}>
   <MessageBanner {message} />
 
   <section class="section layout">

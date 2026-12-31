@@ -75,27 +75,9 @@ body {
     font-size: 13px;
 }
 
-.header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-h1 {
-    margin: 0 0 6px;
-    font-size: 24px;
-}
-
 h2 {
     margin: 0 0 8px;
     font-size: 18px;
-}
-
-.hint {
-    margin: 0;
-    color: #94a3b8;
-    font-size: 14px;
 }
 
 .muted {
@@ -103,7 +85,6 @@ h2 {
     font-size: 13px;
 }
 
-.actions,
 .inline-actions {
     display: flex;
     gap: 10px;
