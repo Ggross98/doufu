@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import type { ProjectAction } from "$lib/project";
 
-  export let title: string;
+  export let title: string | null;
   export let path: string | null;
   export let dirty: boolean;
   export let inert: boolean;
@@ -18,25 +18,26 @@
     run?: () => void;
   };
 
-  const menus: { label: string; items: MenuItem[] }[] = [
+  let menus: { label: string; items: MenuItem[] }[];
+  $: menus = [
     {
       label: "文件",
       items: [
         { label: "新建工程", shortcut: "Ctrl+N", run: () => onProject("new") },
         { label: "打开工程", shortcut: "Ctrl+O", run: () => onProject("open") },
-        { label: "保存", shortcut: "Ctrl+S", divider: true, run: () => onProject("save") },
-        { label: "另存为", shortcut: "Ctrl+Shift+S", run: () => onProject("saveAs") },
-        { label: "关闭工程", shortcut: "Ctrl+W", divider: true, run: () => onProject("close") },
+        { label: "保存", shortcut: "Ctrl+S", divider: true, run: title ? () => onProject("save") : undefined },
+        { label: "另存为", shortcut: "Ctrl+Shift+S", run: title ? () => onProject("saveAs") : undefined },
+        { label: "关闭工程", shortcut: "Ctrl+W", divider: true, run: title ? () => onProject("close") : undefined },
       ],
     },
     {
       label: "编辑",
-      items: [
+      items: title ? [
         { label: "撤销" },
         { label: "重做" },
         { label: "加载乐谱", divider: true, hint: "选择一份 PDF 或多张 PNG、JPG、WebP 图片", run: () => onPickScore() },
         { label: "加载音频", hint: "选择音频文件", run: () => onPickAudio() },
-      ],
+      ] : [],
     },
     { label: "视图", items: [] },
     { label: "帮助", items: [] },
@@ -45,6 +46,7 @@
   let bar: HTMLDivElement;
   let active = -1;
   let tabStop = 0;
+  $: if (!title) tabStop = 0;
   $: if (inert) active = -1;
 
   function dismiss(event: PointerEvent | FocusEvent) {
@@ -156,12 +158,14 @@
       </div>
     {/each}
   </div>
-  <div class="project">
-    <h1 title={path ?? title}>{title}</h1>
-    <span class:dirty role="status">
-      {dirty ? "有未保存的更改" : path ? "已保存" : "支持多页 PDF 或多张图片"}
-    </span>
-  </div>
+  {#if title}
+    <div class="project">
+      <h1 title={path ?? title}>{title}</h1>
+      <span class:dirty role="status">
+        {dirty ? "有未保存的更改" : path ? "已保存" : "支持多页 PDF 或多张图片"}
+      </span>
+    </div>
+  {/if}
 </header>
 
 <style>

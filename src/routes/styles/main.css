@@ -9,14 +9,12 @@ body {
         sans-serif;
     background: #0d1117;
     color: #e6edf3;
-    padding-bottom: 120px;
-    /* keep space for fixed audio bar */
 }
 
 .page {
     max-width: 1200px;
     margin: 0 auto;
-    padding: 20px 24px 48px;
+    padding: 20px 24px 168px; /* Includes space for the fixed audio bar. */
     display: flex;
     flex-direction: column;
     gap: 16px;
