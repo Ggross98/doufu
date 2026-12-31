@@ -10,6 +10,12 @@
   export let currentPlayingRegionId: string | null = null;
 
   export let regionFilter: RegionFilter = "current";
+  export let scrollTop = 0;
+
+  function restoreScroll(list: HTMLDivElement) {
+    list.scrollTop = scrollTop;
+  }
+
   export let formatSeconds: (value?: number) => string;
 
   export let onFilterChange: (value: RegionFilter) => void;
@@ -49,7 +55,7 @@
   {:else if regionFilter === "current" && !currentRegions.length}
     <p class="placeholder">当前页暂无区域，可切换到“全部”查看</p>
   {:else}
-    <div class="region-list">
+    <div class="region-list" use:restoreScroll on:scroll={(event) => (scrollTop = event.currentTarget.scrollTop)}>
       {#each visibleRegions as region}
         <div
           class={`region-item ${region.id === selectedRegionId ? "active" : ""} ${region.id === currentPlayingRegionId ? "playing" : ""}`}

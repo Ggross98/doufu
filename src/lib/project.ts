@@ -25,7 +25,7 @@ export type Project = {
   audioTime: number;
 };
 
-export type ProjectAction = "new" | "open" | "save" | "saveAs";
+export type ProjectAction = "new" | "open" | "save" | "saveAs" | "close";
 
 const filters = [{ name: "Doufu 工程", extensions: ["doufu"] }];
 

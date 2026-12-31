@@ -26,6 +26,7 @@
         { label: "打开工程", shortcut: "Ctrl+O", run: () => onProject("open") },
         { label: "保存", shortcut: "Ctrl+S", divider: true, run: () => onProject("save") },
         { label: "另存为", shortcut: "Ctrl+Shift+S", run: () => onProject("saveAs") },
+        { label: "关闭工程", shortcut: "Ctrl+W", divider: true, run: () => onProject("close") },
       ],
     },
     {
@@ -169,9 +170,8 @@
     align-items: center;
   }
   header {
-    position: sticky;
-    top: 0;
-    z-index: 15;
+    position: relative;
+    z-index: 1;
     height: 44px;
     padding: 0 20px 0 14px;
     gap: 12px;

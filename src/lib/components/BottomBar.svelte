@@ -31,7 +31,7 @@
   export let busy: boolean;
   export let onSeek: (time: number) => void;
 
-  let outputPath = "";
+  export let outputPath: string;
   let audioDuration = 0;
   let renderStatus = "";
   let renderError = "";

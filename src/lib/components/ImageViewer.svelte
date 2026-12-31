@@ -11,7 +11,8 @@
 
   export let toUrl: (path: string) => string;
   export let updateRegion: (id: string, patch: Partial<Region>) => void;
-  export let onImageLoad: (event: Event) => void;
+  export let scrollTop = 0;
+  let viewport: HTMLDivElement;
 
   let overlayRef: HTMLDivElement | null = null;
 
@@ -103,9 +104,9 @@
 {#if imagePath}
   <div class="viewer image">
     <div class="image-stage">
-      <div class="image-scroll">
+      <div class="image-scroll" bind:this={viewport} on:scroll={() => (scrollTop = viewport.scrollTop)}>
         <div class="image-stack">
-          <img src={toUrl(imagePath)} alt="score" on:load={onImageLoad} />
+          <img src={toUrl(imagePath)} alt="score" on:load={() => (viewport.scrollTop = scrollTop)} />
           <div class="overlay" bind:this={overlayRef}>
             {#each regions as region}
               <div

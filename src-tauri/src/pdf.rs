@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -6,19 +7,28 @@ use tempfile::TempDir;
 
 #[derive(Default)]
 pub struct PdfCache {
-    current: Mutex<Option<TempDir>>,
+    pages: Mutex<HashMap<u32, TempDir>>,
+    // PDF imports are serialized by the editor, even across tabs.
     cancel: AtomicBool,
 }
 
 impl PdfCache {
+    fn replace(&self, tab_id: u32, dir: TempDir) {
+        self.pages.lock().unwrap().insert(tab_id, dir);
+    }
+
+    fn remove(&self, tab_id: u32) {
+        self.pages.lock().unwrap().remove(&tab_id);
+    }
+
     pub fn clear(&self) {
-        self.current.lock().unwrap().take();
+        self.pages.lock().unwrap().clear();
     }
 }
 
 #[tauri::command]
-pub fn clear_pdf(cache: tauri::State<'_, PdfCache>) {
-    cache.clear();
+pub fn clear_pdf(cache: tauri::State<'_, PdfCache>, tab_id: u32) {
+    cache.remove(tab_id);
 }
 
 #[tauri::command]
@@ -29,6 +39,7 @@ pub fn cancel_pdf_import(cache: tauri::State<'_, PdfCache>) {
 #[tauri::command]
 pub async fn import_pdf(
     app: tauri::AppHandle,
+    tab_id: u32,
     path: PathBuf,
     expected_pages: Option<u32>,
 ) -> Result<Vec<PathBuf>, String> {
@@ -60,7 +71,7 @@ pub async fn import_pdf(
                 .map_err(|e| format!("无法加载 PDF 页面：{e}"))?;
         }
         // Keep the previous score usable until every page has succeeded.
-        *cache.current.lock().unwrap() = Some(dir);
+        cache.replace(tab_id, dir);
         Ok(pages)
     })
     .await
@@ -203,6 +214,28 @@ fn rasterize(
         return Err("Canceled".into());
     }
     Ok(pages)
+}
+
+#[cfg(test)]
+#[test]
+fn pdf_cache_is_scoped_to_each_tab() {
+    let cache = PdfCache::default();
+    let insert = |id| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("page.png");
+        std::fs::write(&path, b"page").unwrap();
+        cache.replace(id, dir);
+        path
+    };
+    let first = insert(1);
+    let second = insert(2);
+    assert!(first.exists() && second.exists());
+    let replacement = insert(1);
+    assert!(!first.exists() && second.exists());
+    cache.remove(2);
+    assert!(!second.exists() && replacement.exists());
+    cache.clear();
+    assert!(!replacement.exists());
 }
 
 #[cfg(all(test, windows))]
