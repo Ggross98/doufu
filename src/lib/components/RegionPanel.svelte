@@ -43,7 +43,7 @@
     </div>
   </div>
   {#if !scoreImagesCount}
-    <p class="placeholder">先选择图片谱面后再添加裁剪区域</p>
+    <p class="placeholder">先选择谱面后再添加裁剪区域</p>
   {:else if !regions.length}
     <p class="placeholder">暂无区域，点击“添加裁剪区域”开始</p>
   {:else if regionFilter === "current" && !currentRegions.length}

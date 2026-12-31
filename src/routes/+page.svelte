@@ -1,12 +1,14 @@
 <script lang="ts">
   import { open, confirm, message as showMessage } from "@tauri-apps/plugin-dialog";
   import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
     defaultRender,
     pickProject,
     pickSavePath,
     readProject,
+    type PdfSource,
     type Project,
     type ProjectAction,
   } from "$lib/project";
@@ -17,7 +19,7 @@
   import ImageThumbs from "$lib/components/ImageThumbs.svelte";
   import ImageViewer from "$lib/components/ImageViewer.svelte";
   import MessageBanner from "$lib/components/MessageBanner.svelte";
-  import PdfViewer from "$lib/components/PdfViewer.svelte";
+  import PdfImportProgress from "$lib/components/PdfImportProgress.svelte";
   import RegionPanel from "$lib/components/RegionPanel.svelte";
 
   import type { Region, RegionFilter, Selection } from "$lib/types";
@@ -39,11 +41,11 @@
   } from "$lib/utils";
 
   let scoreImages = $state<string[]>([]);
-  let scorePdf = $state<string | null>(null);
+  let scorePdf = $state<PdfSource | null>(null);
+  let pdfImport = $state<{ name: string; done: number; total: number } | null>(null);
   let audioFile = $state<string | null>(null);
   let message = $state("");
   let activeImageIndex = $state(0);
-  let tauriReady = $state(false);
 
   let regions = $state<Region[]>([]);
   let selectedRegionId = $state<string | null>(null);
@@ -92,13 +94,19 @@
   let resumeAt = $state(0);
 
   // Navigation and playback are saved with the document, but do not dirty it.
-  const content = $derived({ scoreImages, audioFile, regions, render });
+  // Only the original PDF belongs in a project, never its temporary page files.
+  const content = $derived({
+    scoreImages: scorePdf ? [] : scoreImages,
+    scorePdf,
+    audioFile,
+    regions,
+    render,
+  });
   const fingerprint = $derived(JSON.stringify(content));
   const dirty = $derived(savedContent !== null && savedContent !== fingerprint);
   const projectName = $derived(projectPath ? fileName(projectPath) : "未命名工程");
 
   onMount(() => {
-    tauriReady = true;
     savedContent = fingerprint;
     if (!isTauri()) return;
     const listener = getCurrentWindow().onCloseRequested(async (event) => {
@@ -122,6 +130,7 @@
     try {
       await action();
     } catch (error) {
+      if (error === "Canceled") return;
       const detail = error instanceof Error ? error.message : String(error);
       await showMessage(detail, { title: "工程操作失败", kind: "error" });
     } finally {
@@ -135,11 +144,11 @@
     }
     let path = projectPath;
     if (saveAs || !path) {
-      path = await pickSavePath(projectPath ?? audioFile ?? scoreImages[0]);
+      path = await pickSavePath(projectPath ?? audioFile ?? scorePdf?.path ?? scoreImages[0]);
       if (!path) return false;
     }
     const project: Project = {
-      version: 1,
+      version: scorePdf ? 2 : 1,
       ...content,
       activeImageIndex,
       selectedRegionId,
@@ -174,11 +183,29 @@
     audioKey++;
   }
 
-  function replaceProject(path: string | null, project?: Project, relinked = false) {
+  async function setScore(images: string[], pdfPath?: string, expectedPages?: number) {
+    if (pdfPath) {
+      const stop = await listen<[number, number]>("pdf-progress", ({ payload }) => {
+        if (pdfImport) [pdfImport.done, pdfImport.total] = payload;
+      });
+      pdfImport = { name: fileName(pdfPath), done: 0, total: 0 };
+      try {
+        images = await invoke<string[]>("import_pdf", { path: pdfPath, expectedPages });
+      } finally {
+        pdfImport = null;
+        void stop();
+      }
+    } else if (scorePdf) {
+      await invoke("clear_pdf");
+    }
+    scoreImages = images;
+    scorePdf = pdfPath ? { path: pdfPath, pageCount: images.length } : null;
+  }
+
+  async function replaceProject(path: string | null, project?: Project, relinked = false) {
+    await setScore(project?.scoreImages ?? [], project?.scorePdf?.path, project?.scorePdf?.pageCount);
     resetAudio(project?.audioFile ?? null, project?.audioTime);
     projectPath = path;
-    scoreImages = project?.scoreImages ?? [];
-    scorePdf = null;
     regions = project?.regions ?? [];
     activeImageIndex = project?.activeImageIndex ?? 0;
     selectedRegionId = project?.selectedRegionId ?? null;
@@ -193,12 +220,12 @@
       if (action === "save" || action === "saveAs") {
         await saveProject(action === "saveAs");
       } else if (action === "new") {
-        if (await canLeaveProject()) replaceProject(null);
+        if (await canLeaveProject()) await replaceProject(null);
       } else {
         const path = await pickProject();
         if (!path || !(await canLeaveProject())) return;
         const result = await readProject(path);
-        if (result) replaceProject(path, result.project, result.relinked);
+        if (result) await replaceProject(path, result.project, result.relinked);
       }
     });
   }
@@ -310,7 +337,11 @@
     message = "";
     const selection: Selection = await open({
       multiple: true,
-      filters: [imageFilter, pdfFilter],
+      title: "选择一份 PDF 或多张谱面图片",
+      filters: [
+        { name: "谱面", extensions: [...imageFilter.extensions, ...pdfFilter.extensions] },
+        pdfFilter, imageFilter,
+      ],
     });
     if (!selection) return;
 
@@ -318,21 +349,20 @@
     const hasPdf = files.some((f) => f.toLowerCase().endsWith(".pdf"));
     const hasImg = files.every((f) => /\.(png|jpe?g|webp)$/i.test(f));
 
-    if (hasPdf) {
-      message = "PDF 暂不支持，建议转换成图片后使用";
+    if (hasPdf && files.length !== 1) {
+      message = "请单独选择一份 PDF，不能与其他 PDF 或图片混选。";
       return;
     }
 
-    if (!hasImg) {
-      message = "请选择 PNG/JPG/WebP 图片";
+    if (!hasPdf && !hasImg) {
+      message = "请选择 PDF 或 PNG/JPG/WebP 图片";
       return;
     }
 
     if (regions.length && !(await confirm("更换谱面将清空当前工程的所有裁剪区域和时间点。", {
       title: "更换谱面", kind: "warning", okLabel: "更换谱面", cancelLabel: "取消",
     }))) return;
-    scoreImages = files;
-    scorePdf = null;
+    await setScore(files, hasPdf ? files[0] : undefined);
     activeImageIndex = 0;
     regions = [];
     selectedRegionId = null;
@@ -411,13 +441,10 @@
   }
 
   async function exportRegionAsync(region: Region) {
-    if (scorePdf) {
-      message = "PDF 暂不支持截图导出";
-      return;
-    }
     const imgPath = scoreImages[region.pageIndex];
     if (!imgPath) return;
 
+    const pdfPath = scorePdf?.path;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.src = toUrl(imgPath);
@@ -454,7 +481,8 @@
     canvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
-      const base = fileName(imgPath).replace(/\.[^.]+$/, "");
+      const base = fileName(pdfPath ?? imgPath).replace(/\.[^.]+$/, "") +
+        (pdfPath ? `_p${region.pageIndex + 1}` : "");
       const safeLabel = (region.label || "region").replace(/[^\w-]+/g, "_");
       const a = document.createElement("a");
       a.href = url;
@@ -520,18 +548,17 @@
           <button
             type="button"
             on:click={addRegion}
-            disabled={!scoreImages.length || !!scorePdf}
+            disabled={!scoreImages.length}
           >
             添加裁剪区域
           </button>
-          <span class="muted">仅对当前图片生效</span>
+          <span class="muted">仅对当前页生效</span>
         </div>
       </div>
 
-      {#if scorePdf}
-        <PdfViewer {scorePdf} {tauriReady} {toUrl} {fileName} />
-      {:else if scoreImages.length}
+      {#if scoreImages.length}
         <ImageThumbs
+          pdfPath={scorePdf?.path}
           {scoreImages}
           activeIndex={activeImageIndex}
           {fileName}
@@ -572,6 +599,10 @@
   </section>
 </main>
 
+{#if pdfImport}
+  <PdfImportProgress {...pdfImport} />
+{/if}
+
 {#key audioKey}
   <BottomBar
     {audioFile}
@@ -580,7 +611,6 @@
     {audioTime}
     {formatSeconds}
     {scoreImages}
-    {scorePdf}
     {regions}
     {resumeAt}
     {busy}

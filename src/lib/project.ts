@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Region, RegionFilter } from "./types";
-import { audioFilter, imageFilter, fileName } from "./utils";
+import { audioFilter, imageFilter, pdfFilter, fileName } from "./utils";
 
 export const defaultRender = {
   targetWidth: 1920,
@@ -10,8 +10,11 @@ export const defaultRender = {
   audioEncoder: "aac",
 };
 
+export type PdfSource = { path: string; pageCount: number };
+
 export type Project = {
-  version: 1;
+  version: 1 | 2;
+  scorePdf?: PdfSource | null;
   scoreImages: string[];
   audioFile: string | null;
   regions: Region[];
@@ -47,8 +50,9 @@ export async function readProject(path: string) {
   );
   for (const old of new Set(missing)) {
     const isAudio = old === project.audioFile;
-    const asset = isAudio ? "音频" : `第 ${project.scoreImages.indexOf(old) + 1} 页`;
-    const filter = isAudio ? audioFilter : imageFilter;
+    const isPdf = old === project.scorePdf?.path;
+    const asset = isAudio ? "音频" : isPdf ? "PDF 谱面" : `第 ${project.scoreImages.indexOf(old) + 1} 页`;
+    const filter = isAudio ? audioFilter : isPdf ? pdfFilter : imageFilter;
     const replacement = await open({
       title: `重新定位${asset} · ${fileName(old)}`,
       filters: [filter],
@@ -60,6 +64,7 @@ export async function readProject(path: string) {
       throw new Error("替换素材格式不支持，请重新打开工程。");
     }
     if (isAudio) project.audioFile = replacement;
+    else if (isPdf && project.scorePdf) project.scorePdf.path = replacement;
     else project.scoreImages = project.scoreImages.map((p) => p === old ? replacement : p);
   }
   return { project, relinked: missing.length > 0 };

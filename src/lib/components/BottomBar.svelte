@@ -17,7 +17,6 @@
   export let bindAudio: (el: HTMLAudioElement | null) => void;
 
   export let scoreImages: string[] = [];
-  export let scorePdf: string | null = null;
   export let regions: Region[] = [];
 
   let audioEl: HTMLAudioElement | null = null;
@@ -71,7 +70,7 @@
     { label: "Copy (copy)", value: "copy" },
   ];
 
-  $: canRenderImages = scoreImages.length > 0 && !scorePdf;
+  $: canRenderImages = scoreImages.length > 0;
   $: hasTimedRegions = regions.some((region) => region.start != null);
   $: canStartRender =
     !isRendering &&
@@ -126,7 +125,7 @@
     renderError = "";
     renderStatus = "";
     if (!canRenderImages) {
-      renderError = "请先选择图片谱面";
+      renderError = "请先选择谱面";
       return;
     }
     if (!hasTimedRegions) {
@@ -242,7 +241,7 @@
         class="render-button"
         on:click={openRenderModal}
         disabled={!canRenderImages}
-        title={!canRenderImages ? "请先选择图片谱面（PDF 暂不支持）" : ""}
+        title={!canRenderImages ? "请先选择谱面" : ""}
       >
         渲染视频
       </button>
@@ -362,7 +361,7 @@
         <div class="modal-row">
           <label>内容摘要</label>
           <span class="muted">
-            图片 {scoreImages.length} 张，区域 {regions.length} 个
+            谱面 {scoreImages.length} 页，区域 {regions.length} 个
           </span>
         </div>
 

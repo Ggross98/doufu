@@ -13,7 +13,7 @@
   <div class="project">
     <h1 title={path ?? title}>{title}</h1>
     <p class:dirty class="hint" role="status">
-      {dirty ? "有未保存的更改" : path ? "已保存" : "选择谱面或音频开始编辑"}
+      {dirty ? "有未保存的更改" : path ? "已保存" : "支持多页 PDF 或多张图片"}
     </p>
   </div>
   <div class="actions">
@@ -23,7 +23,7 @@
       <button title="保存工程 (Ctrl+S)" on:click={() => onProject("save")}>保存</button>
       <button class="ghost" title="另存为 (Ctrl+Shift+S)" on:click={() => onProject("saveAs")}>另存为</button>
     </div>
-    <button title="选择一张或多张 PNG、JPG、WebP 图片" on:click={onPickScore}>选择谱面</button>
+    <button title="选择一份 PDF 或多张 PNG、JPG、WebP 图片" on:click={onPickScore}>选择谱面</button>
     <button on:click={onPickAudio}>选择音频</button>
   </div>
 </header>

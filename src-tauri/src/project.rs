@@ -7,14 +7,22 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 use tempfile::NamedTempFile;
 
-const VERSION: u32 = 1;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PdfSource {
+    path: PathBuf,
+    page_count: u32,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     version: u32,
     score_images: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    score_pdf: Option<PdfSource>,
     audio_file: Option<PathBuf>,
     regions: Vec<Region>,
     active_image_index: usize,
@@ -55,16 +63,32 @@ fn project_dir(path: &Path) -> Result<&Path, String> {
 
 impl Project {
     fn assets(&self) -> impl Iterator<Item = &PathBuf> {
-        self.score_images.iter().chain(self.audio_file.iter())
+        self.score_images
+            .iter()
+            .chain(self.score_pdf.iter().map(|pdf| &pdf.path))
+            .chain(&self.audio_file)
+    }
+
+    fn assets_mut(&mut self) -> impl Iterator<Item = &mut PathBuf> {
+        self.score_images
+            .iter_mut()
+            .chain(self.score_pdf.iter_mut().map(|pdf| &mut pdf.path))
+            .chain(&mut self.audio_file)
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.version != VERSION {
-            return Err(format!(
-                "不支持工程版本 {}，当前支持版本 {VERSION}",
-                self.version
-            ));
-        }
+        let pages = match (self.version, &self.score_pdf) {
+            (1, None) => self.score_images.len(),
+            (2, Some(pdf))
+                if self.score_images.is_empty()
+                    && extension(&pdf.path) == "pdf"
+                    && pdf.page_count > 0 =>
+            {
+                pdf.page_count as usize
+            }
+            (1 | 2, _) => return Err("工程中的 PDF 谱面信息无效".into()),
+            _ => return Err(format!("不支持工程版本 {}", self.version)),
+        };
         if self
             .score_images
             .iter()
@@ -78,7 +102,7 @@ impl Project {
         {
             return Err("工程中有不支持的素材格式".into());
         }
-        if self.active_image_index >= self.score_images.len().max(1)
+        if self.active_image_index >= pages.max(1)
             || !matches!(self.region_filter.as_str(), "all" | "current")
             || !self.audio_time.is_finite()
             || self.audio_time < 0.0
@@ -89,7 +113,7 @@ impl Project {
         for (i, r) in self.regions.iter().enumerate() {
             if r.id.is_empty()
                 || !ids.insert(&r.id)
-                || r.page_index as usize >= self.score_images.len()
+                || r.page_index as usize >= pages
                 || !(r.x >= 0.0
                     && r.y >= 0.0
                     && r.width > 0.0
@@ -126,11 +150,7 @@ impl Project {
 pub fn save_project(path: PathBuf, mut project: Project) -> Result<(), String> {
     let dir = project_dir(&path)?;
     project.validate()?;
-    for asset in project
-        .score_images
-        .iter_mut()
-        .chain(&mut project.audio_file)
-    {
+    for asset in project.assets_mut() {
         if !asset.is_absolute() {
             return Err("素材路径无效".into());
         }
@@ -165,11 +185,7 @@ fn read_project(path: &Path) -> Result<LoadedProject, String> {
         serde_json::from_slice(&bytes).map_err(|e| format!("工程文件格式错误：{e}"))?;
     project.validate()?;
     let mut missing = Vec::new();
-    for asset in project
-        .score_images
-        .iter_mut()
-        .chain(&mut project.audio_file)
-    {
+    for asset in project.assets_mut() {
         if !asset.is_absolute() {
             if !asset
                 .components()
@@ -266,6 +282,30 @@ mod tests {
             read_project(&path).unwrap().project.regions[0].start,
             Some(0.123)
         );
+    }
+
+    #[test]
+    fn pdf_project_keeps_only_the_original_and_checks_page_numbers() {
+        let dir = tempdir().unwrap();
+        let mut p = example(dir.path());
+        p.version = 2;
+        p.score_images.clear();
+        let pdf_path = dir.path().join("完整谱面.pdf");
+        p.score_pdf = Some(PdfSource {
+            path: pdf_path.clone(),
+            page_count: 2,
+        });
+        let path = dir.path().join("PDF.doufu");
+        save_project(path.clone(), p).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["scorePdf"]["path"], "完整谱面.pdf");
+        assert_eq!(json["scoreImages"], json!([]));
+        let mut loaded = read_project(&path).unwrap();
+        assert!(loaded.missing.contains(&pdf_path));
+        assert_eq!(loaded.project.regions[1].page_index, 1);
+        loaded.project.active_image_index = 0;
+        loaded.project.score_pdf.as_mut().unwrap().page_count = 1;
+        assert!(loaded.project.validate().is_err());
     }
 
     #[test]

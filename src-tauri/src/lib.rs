@@ -1,4 +1,5 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod pdf;
 mod project;
 mod types;
 use crate::types::Region;
@@ -10,7 +11,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use tauri::{Emitter, Window};
+use tauri::{Emitter, Manager, Window};
 use tempfile::NamedTempFile;
 
 #[tauri::command]
@@ -24,6 +25,12 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(cancel_flag.clone())
+        .manage(pdf::PdfCache::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<pdf::PdfCache>().clear();
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -31,7 +38,10 @@ pub fn run() {
             render_video,
             cancel_render,
             project::save_project,
-            project::load_project
+            project::load_project,
+            pdf::import_pdf,
+            pdf::cancel_pdf_import,
+            pdf::clear_pdf
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -129,31 +139,30 @@ fn render_video_internal(
         return Err("No regions with valid start time found".into());
     }
 
-    // 校验 page_index 是否越界
-    let num_images = image_paths.len();
-    for region in &sorted_regions {
-        if region.page_index as usize >= num_images {
-            return Err(format!(
-                "Region {} refers to invalid page_index {}",
-                region.id, region.page_index
-            ));
-        }
-    }
-
     // 2. 构建 FFmpeg 基础命令
     let mut cmd = Command::new("ffmpeg");
     cmd.arg("-y");
     cmd.arg("-hide_banner").arg("-loglevel").arg("warning");
     cmd.arg("-progress").arg("pipe:1");
 
-    // 添加所有图片作为输入源
-    // 使用 -loop 1 将图片作为无限循环的视频流输入，方便后续 trim 截取
-    for path in &image_paths {
-        cmd.arg("-loop").arg("1").arg("-i").arg(path);
+    // A long PDF can have many unused pages. Only open each timed page once.
+    let mut inputs = std::collections::HashMap::new();
+    for region in &sorted_regions {
+        let path = image_paths.get(region.page_index as usize).ok_or_else(|| {
+            format!(
+                "Region {} refers to invalid page_index {}",
+                region.id, region.page_index
+            )
+        })?;
+        let next = inputs.len();
+        inputs.entry(region.page_index).or_insert_with(|| {
+            cmd.arg("-loop").arg("1").arg("-i").arg(path);
+            next
+        });
     }
 
     cmd.arg("-i").arg(music_path);
-    let audio_input_index = num_images;
+    let audio_input_index = inputs.len();
 
     // 3. 构建核心滤镜链 (Filter Complex)
     let mut filter_chains = Vec::new();
@@ -184,7 +193,7 @@ fn render_video_internal(
              scale={tw}:{th}:force_original_aspect_ratio=decrease,\
              pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:white,\
              trim=duration={dur:.3},setpts=PTS-STARTPTS,setsar=1[seg{seg_idx}]",
-            input_idx = region.page_index,
+            input_idx = inputs[&region.page_index],
             w = crop_w,
             h = crop_h,
             x = crop_x,
