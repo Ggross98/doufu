@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import { save } from "@tauri-apps/plugin-dialog";
+  import { message, save } from "@tauri-apps/plugin-dialog";
   import type { Region } from "$lib/types";
   import type { Project } from "$lib/project";
 
@@ -124,7 +124,7 @@
   }
 
   async function startRender() {
-    if (!audioFile) return;
+    if (!audioFile || isRendering) return;
     renderError = "";
     renderStatus = "";
     if (!canRenderImages) {
@@ -179,11 +179,13 @@
       return;
     }
 
+    const destination = outputPath;
     isRendering = true;
+    renderProgress = 0;
     renderStatus = "开始渲染...";
     try {
       await invoke("render_video", {
-        outputPath: outputPath,
+        outputPath: destination,
         musicPath: audioFile,
         imagePaths: scoreImages,
         regions: payloadRegions,
@@ -193,12 +195,9 @@
         videoEncoder: videoEncoder,
         audioEncoder: audioEncoder,
       });
-      renderStatus = "渲染完成";
     } catch (err) {
       if (err === "Canceled") {
         renderStatus = "渲染取消";
-        renderProgress = 100;
-        isRendering = false;
         return;
       }
       renderStatus = "";
@@ -206,8 +205,22 @@
         typeof err === "string" && err.trim()
           ? err
           : "渲染失败，请检查 ffmpeg 与输出路径";
+      return;
     } finally {
       isRendering = false;
+    }
+
+    // FFmpeg can report 100% before it finishes writing the output file.
+    renderProgress = 100;
+    renderStatus = "渲染完成";
+    try {
+      await message(`视频已保存到以下位置：\n${destination}`, {
+        title: "渲染完成",
+        kind: "info",
+        buttons: { ok: "确定" },
+      });
+    } catch {
+      renderStatus = `渲染完成，视频已保存至 ${destination}`;
     }
   }
 
