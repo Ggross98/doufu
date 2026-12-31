@@ -1,6 +1,7 @@
 import { defaultRender, type PdfSource, type Project } from "./project";
 import type { Region, RegionFilter } from "./types";
 import { fileName } from "./utils";
+import { EditHistory } from "./editHistory.svelte";
 
 let nextId = 1;
 let nextUntitled = 1;
@@ -9,13 +10,14 @@ let nextUntitled = 1;
 // of the document, and the tab id (not the save path) owns its PDF cache.
 export class ProjectTab {
   readonly id = nextId++;
+  readonly history = new EditHistory(this);
   readonly untitled: string;
   path = $state<string | null>(null);
   scoreImages = $state<string[]>([]);
   scorePdf = $state<PdfSource | null>(null);
   audioFile = $state<string | null>(null);
-  regions = $state<Region[]>([]);
-  render = $state({ ...defaultRender });
+  regions = $state.raw<Region[]>([]);
+  render = $state.raw({ ...defaultRender });
 
   activeImageIndex = $state(0);
   selectedRegionId = $state<string | null>(null);

@@ -10,7 +10,8 @@
   export let onSelectRegion: (id: string) => void;
 
   export let toUrl: (path: string) => string;
-  export let updateRegion: (id: string, patch: Partial<Region>) => void;
+  export let updateRegion: (id: string, patch: Partial<Region>, group?: string) => void;
+  export let onDragEnd: () => void;
   export let scrollTop = 0;
   let viewport: HTMLDivElement;
 
@@ -61,12 +62,17 @@
       height = clamp(height, MIN_SIZE, 1 - y);
     }
 
-    updateRegion(id, { x, y, width, height });
+    updateRegion(id, { x, y, width, height }, "drag");
   }
 
   function stopDrag() {
+    if (!dragging) return;
     dragging = null;
     window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", stopDrag);
+    window.removeEventListener("pointercancel", stopDrag);
+    window.removeEventListener("blur", stopDrag);
+    onDragEnd();
   }
 
   function startDrag(
@@ -89,16 +95,16 @@
       rect,
     };
     window.addEventListener("pointermove", onPointerMove, { passive: false });
-    window.addEventListener("pointerup", stopDrag, { once: true });
+    window.addEventListener("pointerup", stopDrag);
+    window.addEventListener("pointercancel", stopDrag);
+    window.addEventListener("blur", stopDrag);
   }
 
   function handleSelect(regionId: string) {
     onSelectRegion(regionId);
   }
 
-  onDestroy(() => {
-    window.removeEventListener("pointermove", onPointerMove);
-  });
+  onDestroy(stopDrag);
 </script>
 
 {#if imagePath}

@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { save } from "@tauri-apps/plugin-dialog";
   import type { Region } from "$lib/types";
+  import type { Project } from "$lib/project";
 
   export let audioFile: string | null = null;
   export let toUrl: (path: string) => string;
@@ -23,6 +24,8 @@
   let renderProgress: number = 0;
 
   export let showRenderModal = false;
+  export let onRenderChange: (patch: Partial<Project["render"]>, group?: string) => void;
+  export let onEditEnd: () => void;
   export let targetWidth: number;
   export let targetHeight: number;
   export let videoEncoder: string;
@@ -274,6 +277,7 @@
             class="text"
             type="text"
             placeholder="请选择保存路径"
+            data-native-undo
             value={outputPath}
             style="width: 90%;"
             on:input={(e) =>
@@ -293,10 +297,8 @@
               step="1"
               value={targetWidth}
               style="max-width: 100px"
-              on:input={(e) =>
-                (targetWidth = Number(
-                  (e.currentTarget as HTMLInputElement).value,
-                ))}
+              on:input={(e) => onRenderChange({ targetWidth: Number(e.currentTarget.value) }, "targetWidth")}
+              on:blur={onEditEnd}
               aria-label="宽度"
             />
             <input
@@ -305,10 +307,8 @@
               step="1"
               value={targetHeight}
               style="max-width: 100px"
-              on:input={(e) =>
-                (targetHeight = Number(
-                  (e.currentTarget as HTMLInputElement).value,
-                ))}
+              on:input={(e) => onRenderChange({ targetHeight: Number(e.currentTarget.value) }, "targetHeight")}
+              on:blur={onEditEnd}
               aria-label="高度"
             />
           </div>
@@ -318,8 +318,7 @@
           <label>视频编码</label>
           <select
             value={videoEncoder}
-            on:change={(e) =>
-              (videoEncoder = (e.currentTarget as HTMLSelectElement).value)}
+            on:change={(e) => onRenderChange({ videoEncoder: e.currentTarget.value })}
           >
             {#each encoderOptions as option}
               <option value={option.value}>{option.label}</option>
@@ -331,8 +330,7 @@
           <label>音频编码</label>
           <select
             value={audioEncoder}
-            on:change={(e) =>
-              (audioEncoder = (e.currentTarget as HTMLSelectElement).value)}
+            on:change={(e) => onRenderChange({ audioEncoder: e.currentTarget.value })}
           >
             {#each audioEncoderOptions as option}
               <option value={option.value}>{option.label}</option>

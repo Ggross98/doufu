@@ -2,6 +2,8 @@
   import { onDestroy } from "svelte";
   import { open, confirm } from "@tauri-apps/plugin-dialog";
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+  import type { HistoryAction } from "$lib/editHistory.svelte";
+  import type { Project } from "$lib/project";
   import type { ProjectTab } from "$lib/projectTab.svelte";
 
   import BottomBar from "$lib/components/BottomBar.svelte";
@@ -39,7 +41,7 @@
     busy: boolean;
     showRenderModal: boolean;
     isRendering: boolean;
-    importPdf: (id: number, path: string) => Promise<string[]>;
+    importPdf: (id: number, path: string, expectedPages?: number) => Promise<string[]>;
   } = $props();
 
   let audioRef = $state<HTMLAudioElement | null>(null);
@@ -67,6 +69,10 @@
   function stopAudio() {
     audioRef?.pause();
     stopAudioTimer();
+  }
+
+  function endEdit() {
+    tab.history.finish();
   }
 
   onDestroy(stopAudio);
@@ -125,8 +131,7 @@
     else if (e.code === "Enter") {
       e.preventDefault();
       if (tab.selectedRegionId) {
-        applyCurrentTime(tab.selectedRegionId);
-        jumpToNextRegion();
+        applyCurrentTime(tab.selectedRegionId, true);
       }
     } else if (e.code === "KeyN") {
       e.preventDefault();
@@ -135,6 +140,25 @@
       e.preventDefault();
       if (tab.selectedRegionId) removeRegion(tab.selectedRegionId);
     }
+  }
+
+  async function loadPages(images: string[], pdfPath?: string, expectedPages?: number) {
+    if (pdfPath) return importPdf(tab.id, pdfPath, expectedPages);
+    if (tab.scorePdf) await invoke("clear_pdf", { tabId: tab.id });
+    return images;
+  }
+
+  function setAudio(file: string | null, time: number, output: string) {
+    stopAudio();
+    audioRef = null;
+    audioKey++;
+    tab.audioFile = file;
+    tab.audioTime = time;
+    tab.outputPath = output;
+  }
+
+  export function applyHistory(action: HistoryAction) {
+    return tab.history.apply(action, { loadPages, setAudio });
   }
 
   export async function pickScore() {
@@ -166,19 +190,16 @@
     if (tab.regions.length && !(await confirm("更换谱面将清空当前工程的所有裁剪区域和时间点。", {
       title: "更换谱面", kind: "warning", okLabel: "更换谱面", cancelLabel: "取消",
     }))) return;
-    if (hasPdf) {
-      tab.scoreImages = await importPdf(tab.id, files[0]);
-      tab.scorePdf = { path: files[0], pageCount: tab.scoreImages.length };
-    } else {
-      if (tab.scorePdf) await invoke("clear_pdf", { tabId: tab.id });
-      tab.scoreImages = files;
-      tab.scorePdf = null;
-    }
-    tab.activeImageIndex = 0;
-    tab.scoreScroll = 0;
-    tab.regionScroll = 0;
-    tab.regions = [];
-    tab.selectedRegionId = null;
+    const images = await loadPages(files, hasPdf ? files[0] : undefined);
+    tab.history.edit("score", () => {
+      tab.scoreImages = images;
+      tab.scorePdf = hasPdf ? { path: files[0], pageCount: images.length } : null;
+      tab.activeImageIndex = 0;
+      tab.scoreScroll = 0;
+      tab.regionScroll = 0;
+      tab.regions = [];
+      tab.selectedRegionId = null;
+    });
   }
 
   export async function pickAudio() {
@@ -188,11 +209,10 @@
       filters: [audioFilter],
     });
     if (!selection) return;
-    stopAudio();
-    audioKey++;
-    tab.audioFile = Array.isArray(selection) ? selection[0] : selection;
-    tab.audioTime = 0;
-    tab.outputPath = "";
+    const file = Array.isArray(selection) ? selection[0] : selection;
+    if (file === tab.audioFile) return;
+    captureAudioTime();
+    tab.history.edit("audio", () => setAudio(file, 0, ""));
   }
 
   function countRegionsOnPage(pageIndex: number) {
@@ -204,24 +224,31 @@
     const pageIndex = tab.activeImageIndex;
     const seq = countRegionsOnPage(pageIndex) + 1;
     const region = createRegion(pageIndex, seq, REGION_COLOR);
-    tab.regions = [...tab.regions, region];
-    tab.selectedRegionId = region.id;
+    tab.history.edit("regions", () => {
+      tab.regions = [...tab.regions, region];
+      tab.selectedRegionId = region.id;
+    });
   }
 
-  function updateRegion(id: string, patch: Partial<Region>) {
+  function updateRegion(id: string, patch: Partial<Region>, group?: string, advance = false) {
     const idx = tab.regions.findIndex((r) => r.id === id);
     if (idx === -1) return;
     const merged = { ...tab.regions[idx], ...patch } as Region;
     const next = [...tab.regions];
     next[idx] = clampRegion(merged);
-    tab.regions = next;
+    tab.history.edit("regions", () => {
+      tab.regions = next;
+      if (advance) jumpToNextRegion();
+    }, group);
   }
 
   function removeRegion(id: string) {
-    tab.regions = tab.regions.filter((r) => r.id !== id);
-    if (tab.selectedRegionId === id) {
-      tab.selectedRegionId = null;
-    }
+    tab.history.edit("regions", () => {
+      tab.regions = tab.regions.filter((r) => r.id !== id);
+      if (tab.selectedRegionId === id) {
+        tab.selectedRegionId = tab.regions.find((r) => r.pageIndex === tab.activeImageIndex)?.id ?? null;
+      }
+    });
   }
 
   function jumpToNextRegion(direction: 1 | -1 = 1) {
@@ -236,10 +263,10 @@
     }
   }
 
-  function applyCurrentTime(id: string) {
+  function applyCurrentTime(id: string, advance = false) {
     if (!audioRef) return;
     const t = Number((audioRef.currentTime ?? 0).toFixed(3));
-    updateRegion(id, { start: t });
+    updateRegion(id, { start: t }, undefined, advance);
   }
 
   function focusRegion(region: Region) {
@@ -313,6 +340,12 @@
     tab.regionFilter = value;
   }
 
+  function updateRender(patch: Partial<Project["render"]>, group?: string) {
+    tab.history.edit("render", () => {
+      tab.render = { ...tab.render, ...patch };
+    }, group);
+  }
+
   function handlePlay() {
     startAudioTimer(() => {
       tab.audioTime = audioRef?.currentTime ?? 0;
@@ -360,6 +393,7 @@
           onSelectRegion={(id) => (tab.selectedRegionId = id)}
           {toUrl}
           {updateRegion}
+          onDragEnd={endEdit}
           bind:scrollTop={tab.scoreScroll}
         />
       {:else}
@@ -380,6 +414,7 @@
       onFilterChange={handleFilterChange}
       onFocusRegion={focusRegion}
       onUpdateRegion={updateRegion}
+      onEditEnd={endEdit}
       onFillWidth={fillWidth}
       onExportRegion={exportRegion}
       onRemoveRegion={removeRegion}
@@ -400,10 +435,12 @@
     resumeAt={tab.audioTime}
     {busy}
     bind:outputPath={tab.outputPath}
-    bind:targetWidth={tab.render.targetWidth}
-    bind:targetHeight={tab.render.targetHeight}
-    bind:audioEncoder={tab.render.audioEncoder}
-    bind:videoEncoder={tab.render.videoEncoder}
+    onRenderChange={updateRender}
+    onEditEnd={endEdit}
+    targetWidth={tab.render.targetWidth}
+    targetHeight={tab.render.targetHeight}
+    audioEncoder={tab.render.audioEncoder}
+    videoEncoder={tab.render.videoEncoder}
     bind:showRenderModal
     bind:isRendering
     onSeek={(time) => (tab.audioTime = time)}

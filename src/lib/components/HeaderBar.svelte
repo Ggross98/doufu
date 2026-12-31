@@ -1,12 +1,16 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { ProjectAction } from "$lib/project";
+  import type { HistoryAction } from "$lib/editHistory.svelte";
 
   export let title: string | null;
   export let path: string | null;
   export let dirty: boolean;
   export let inert: boolean;
   export let onProject: (action: ProjectAction) => void;
+  export let onHistory: (action: HistoryAction) => void;
+  export let canUndo: boolean;
+  export let canRedo: boolean;
   export let onPickScore: () => void;
   export let onPickAudio: () => void;
 
@@ -33,8 +37,8 @@
     {
       label: "编辑",
       items: title ? [
-        { label: "撤销" },
-        { label: "重做" },
+        { label: "撤销", shortcut: "Ctrl+Z", run: canUndo ? () => onHistory("undo") : undefined },
+        { label: "重做", shortcut: "Ctrl+Y", run: canRedo ? () => onHistory("redo") : undefined },
         { label: "加载乐谱", divider: true, hint: "选择一份 PDF 或多张 PNG、JPG、WebP 图片", run: () => onPickScore() },
         { label: "加载音频", hint: "选择音频文件", run: () => onPickAudio() },
       ] : [],

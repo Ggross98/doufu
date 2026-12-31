@@ -20,7 +20,8 @@
 
   export let onFilterChange: (value: RegionFilter) => void;
   export let onFocusRegion: (region: Region) => void;
-  export let onUpdateRegion: (id: string, patch: Partial<Region>) => void;
+  export let onUpdateRegion: (id: string, patch: Partial<Region>, group?: string) => void;
+  export let onEditEnd: () => void;
   export let onFillWidth: (region: Region) => void;
   export let onExportRegion: (region: Region) => void;
   export let onRemoveRegion: (id: string) => void;
@@ -56,7 +57,7 @@
     <p class="placeholder">当前页暂无区域，可切换到“全部”查看</p>
   {:else}
     <div class="region-list" use:restoreScroll on:scroll={(event) => (scrollTop = event.currentTarget.scrollTop)}>
-      {#each visibleRegions as region}
+      {#each visibleRegions as region (region.id)}
         <div
           class={`region-item ${region.id === selectedRegionId ? "active" : ""} ${region.id === currentPlayingRegionId ? "playing" : ""}`}
           on:click={() => onFocusRegion(region)}
@@ -67,9 +68,8 @@
               value={region.label}
               on:click|stopPropagation
               on:input={(e) =>
-                onUpdateRegion(region.id, {
-                  label: (e.currentTarget as HTMLInputElement).value,
-                })}
+                onUpdateRegion(region.id, { label: e.currentTarget.value }, "label:" + region.id)}
+              on:blur={onEditEnd}
             />
             <div class="color-dot" style={`background:${region.color}`}></div>
             <button
@@ -106,8 +106,9 @@
                 const time = e.currentTarget.valueAsNumber;
                 onUpdateRegion(region.id, {
                   start: Number.isFinite(time) ? Math.max(0, time) : undefined,
-                });
+                }, "start:" + region.id);
               }}
+              on:blur={onEditEnd}
             />
             <button
               type="button"

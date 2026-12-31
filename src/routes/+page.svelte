@@ -11,6 +11,7 @@
     type ProjectAction,
   } from "$lib/project";
   import { ProjectTab, projectKey } from "$lib/projectTab.svelte";
+  import type { HistoryAction } from "$lib/editHistory.svelte";
   import ProjectTabs from "$lib/components/ProjectTabs.svelte";
   import { RecentProjects } from "$lib/recentProjects.svelte";
   import { fileName } from "$lib/utils";
@@ -68,6 +69,7 @@
   }
 
   async function saveProject(target: ProjectTab, saveAs = false) {
+    target.history.finish();
     const { targetWidth, targetHeight } = target.render;
     if (![targetWidth, targetHeight].every((n) => Number.isInteger(n) && n > 0)) {
       throw new Error(`请在「${target.name}」的「渲染视频」中将宽度和高度设为正整数后再保存。`);
@@ -104,6 +106,7 @@
   function activate(next: ProjectTab | null) {
     if (tab === next) return;
     if (tab) {
+      tab.history.finish();
       tab.windowScroll = window.scrollY;
       editor?.captureAudioTime();
     }
@@ -170,8 +173,26 @@
     });
   }
 
+  function historyAction(action: HistoryAction) {
+    if (!tab || !editor || busy || isRendering) return;
+    const state = tab.history.next(action);
+    if (!state || (showRenderModal && state.kind !== "render")) return;
+    const current = editor;
+    if (state.kind === "score") {
+      void withProjectLock(() => current.applyHistory(action));
+    } else {
+      void current.applyHistory(action);
+    }
+  }
+
   function handleKeyDown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (e.code === "KeyZ" || e.code === "KeyY") {
+        if (e.isComposing || (e.target instanceof HTMLElement && e.target.hasAttribute("data-native-undo"))) return;
+        e.preventDefault();
+        if (!e.repeat) historyAction(e.code === "KeyZ" && !e.shiftKey ? "undo" : "redo");
+        return;
+      }
       if (e.code === "Tab") {
         e.preventDefault();
         if (tab && !busy && !showRenderModal && !e.repeat) {
@@ -201,6 +222,9 @@
     dirty={tab?.dirty ?? false}
     inert={busy || showRenderModal}
     onProject={projectAction}
+    onHistory={historyAction}
+    canUndo={tab?.history.canUndo ?? false}
+    canRedo={tab?.history.canRedo ?? false}
     onPickScore={() => editor && withProjectLock(editor.pickScore)}
     onPickAudio={() => editor && withProjectLock(editor.pickAudio)}
   />
