@@ -4,6 +4,9 @@
   import { onDestroy } from "svelte";
 
   export let imagePath: string;
+  export let pageImage: HTMLImageElement | null = null;
+  $: if (imagePath) pageImage = null;
+
   export let regions: Region[] = [];
   export let selectedRegionId: string | null = null;
   export let currentPlayingRegionId: string | null = null;
@@ -104,7 +107,10 @@
     onSelectRegion(regionId);
   }
 
-  onDestroy(stopDrag);
+  onDestroy(() => {
+    pageImage = null;
+    stopDrag();
+  });
 </script>
 
 {#if imagePath}
@@ -112,7 +118,17 @@
     <div class="image-stage">
       <div class="image-scroll" bind:this={viewport} on:scroll={() => (scrollTop = viewport.scrollTop)}>
         <div class="image-stack">
-          <img src={toUrl(imagePath)} alt="score" on:load={() => (viewport.scrollTop = scrollTop)} />
+          {#key imagePath}
+            <img
+              src={toUrl(imagePath)}
+              alt="score"
+              on:load={(event) => {
+                pageImage = event.currentTarget as HTMLImageElement;
+                viewport.scrollTop = scrollTop;
+              }}
+              on:error={(event) => (pageImage = event.currentTarget as HTMLImageElement)}
+            />
+          {/key}
           <div class="overlay" bind:this={overlayRef}>
             {#each regions as region}
               <div

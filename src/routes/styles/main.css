@@ -40,7 +40,19 @@ body {
     gap: 12px;
 }
 
+.editor-sidebar {
+    min-width: 0;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    position: sticky;
+    top: 96px;
+    max-height: max(430px, 100vh - 210px);
+}
+
 .side-panel {
+    min-height: 0;
     background: #0f172a;
     border: 1px solid #1f2937;
     border-radius: 12px;
@@ -221,6 +233,7 @@ button.ghost {
 
 .region {
     position: absolute;
+    box-sizing: border-box;
     border: 2px solid #22d3ee;
     background: rgba(34, 211, 238, 0.05);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
@@ -562,6 +575,10 @@ select option {
 @media (max-width: 960px) {
     .layout {
         grid-template-columns: 1fr;
+    }
+
+    .editor-sidebar {
+        display: contents;
     }
 
     .audio-inner {

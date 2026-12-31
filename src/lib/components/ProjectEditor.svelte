@@ -10,6 +10,7 @@
   import ImageThumbs from "$lib/components/ImageThumbs.svelte";
   import ImageViewer from "$lib/components/ImageViewer.svelte";
   import MessageBanner from "$lib/components/MessageBanner.svelte";
+  import VideoPreview from "$lib/components/VideoPreview.svelte";
   import RegionPanel from "$lib/components/RegionPanel.svelte";
 
   import type { Region, RegionFilter, Selection } from "$lib/types";
@@ -47,12 +48,14 @@
     withProjectLock: (action: () => Promise<void>) => Promise<void>;
   } = $props();
 
+  let pageImage = $state.raw<HTMLImageElement | null>(null);
   let audioRef = $state<HTMLAudioElement | null>(null);
   let audioKey = $state(0);
 
   const currentRegions = $derived(
     tab.regions.filter((region) => region.pageIndex === tab.activeImageIndex),
   );
+  const selectedRegion = $derived(currentRegions.find((region) => region.id === tab.selectedRegionId));
   const visibleRegions = $derived(
     tab.regionFilter === "all" ? tab.regions : currentRegions,
   );
@@ -84,7 +87,7 @@
 
   $effect(() => {
     if (tab.activeImageIndex >= tab.scoreImages.length) tab.activeImageIndex = 0;
-    if (!currentRegions.some((region) => region.id === tab.selectedRegionId)) {
+    if (!selectedRegion) {
       tab.selectedRegionId = currentRegions[0]?.id ?? null;
     }
   });
@@ -396,6 +399,7 @@
           {toUrl}
           {updateRegion}
           onDragEnd={endEdit}
+          bind:pageImage
           bind:scrollTop={tab.scoreScroll}
         />
       {:else}
@@ -403,25 +407,35 @@
       {/if}
     </div>
 
-    <RegionPanel
-      scoreImagesCount={tab.scoreImages.length}
-      regions={tab.regions}
-      {currentRegions}
-      {visibleRegions}
-      selectedRegionId={tab.selectedRegionId}
-      {currentPlayingRegionId}
-      regionFilter={tab.regionFilter}
-      bind:scrollTop={tab.regionScroll}
-      {formatSeconds}
-      onFilterChange={handleFilterChange}
-      onFocusRegion={focusRegion}
-      onUpdateRegion={updateRegion}
-      onEditEnd={endEdit}
-      onFillWidth={fillWidth}
-      onExportRegion={exportRegion}
-      onRemoveRegion={removeRegion}
-      onApplyCurrentTime={applyCurrentTime}
-    />
+    <div class="editor-sidebar">
+      {#if tab.scoreImages.length}
+        <VideoPreview
+          image={pageImage}
+          region={selectedRegion}
+          width={tab.render.targetWidth}
+          height={tab.render.targetHeight}
+        />
+      {/if}
+      <RegionPanel
+        scoreImagesCount={tab.scoreImages.length}
+        regions={tab.regions}
+        {currentRegions}
+        {visibleRegions}
+        selectedRegionId={tab.selectedRegionId}
+        {currentPlayingRegionId}
+        regionFilter={tab.regionFilter}
+        bind:scrollTop={tab.regionScroll}
+        {formatSeconds}
+        onFilterChange={handleFilterChange}
+        onFocusRegion={focusRegion}
+        onUpdateRegion={updateRegion}
+        onEditEnd={endEdit}
+        onFillWidth={fillWidth}
+        onExportRegion={exportRegion}
+        onRemoveRegion={removeRegion}
+        onApplyCurrentTime={applyCurrentTime}
+      />
+    </div>
   </div>
 </main>
 
