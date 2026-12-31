@@ -8,6 +8,7 @@
     pickProject,
     pickSavePath,
     readProject,
+    validResolution,
     type ProjectAction,
   } from "$lib/project";
   import { ProjectTab, projectKey } from "$lib/projectTab.svelte";
@@ -18,13 +19,16 @@
   import HeaderBar from "$lib/components/HeaderBar.svelte";
   import PdfImportProgress from "$lib/components/PdfImportProgress.svelte";
   import ProjectEditor from "$lib/components/ProjectEditor.svelte";
+  import ResolutionDialog from "$lib/components/ResolutionDialog.svelte";
   import Welcome from "$lib/components/Welcome.svelte";
 
   const recent = new RecentProjects();
   const tabs = $state<ProjectTab[]>([]);
   let tab = $state<ProjectTab | null>(null);
   let editor = $state.raw<ProjectEditor>();
-  let busy = $state(false);
+  let projectBusy = $state(false);
+  let showResolutionDialog = $state(false);
+  const busy = $derived(projectBusy || showResolutionDialog);
   let pdfImport = $state<{ name: string; done: number; total: number } | null>(null);
   let showRenderModal = $state(false);
   let isRendering = $state(false);
@@ -51,7 +55,7 @@
 
   async function withProjectLock(action: () => Promise<void>) {
     if (busy || isRendering) return;
-    busy = true;
+    projectBusy = true;
     try {
       await action();
     } catch (error) {
@@ -59,7 +63,7 @@
       const detail = error instanceof Error ? error.message : String(error);
       await showMessage(detail, { title: "工程操作失败", kind: "error" });
     } finally {
-      busy = false;
+      projectBusy = false;
     }
   }
 
@@ -71,8 +75,8 @@
   async function saveProject(target: ProjectTab, saveAs = false) {
     target.history.finish();
     const { targetWidth, targetHeight } = target.render;
-    if (![targetWidth, targetHeight].every((n) => Number.isInteger(n) && n > 0)) {
-      throw new Error(`请在「${target.name}」的「渲染视频」中将宽度和高度设为正整数后再保存。`);
+    if (!validResolution(targetWidth, targetHeight)) {
+      throw new Error(`请在「${target.name}」的「编辑 → 视频分辨率」中将宽度和高度设为有效的正整数后再保存。`);
     }
     let path = target.path;
     if (saveAs || !path) {
@@ -227,6 +231,8 @@
     canRedo={tab?.history.canRedo ?? false}
     onPickScore={() => editor && withProjectLock(editor.pickScore)}
     onPickAudio={() => editor && withProjectLock(editor.pickAudio)}
+    resolution={tab ? `${tab.render.targetWidth} × ${tab.render.targetHeight}` : ""}
+    onResolution={() => (showResolutionDialog = true)}
   />
   {#if tab}
     <ProjectTabs
@@ -250,6 +256,14 @@
       bind:showRenderModal
       bind:isRendering
     />
+    {#if showResolutionDialog}
+      <ResolutionDialog
+        targetWidth={tab.render.targetWidth}
+        targetHeight={tab.render.targetHeight}
+        onApply={(size) => editor?.updateRender(size)}
+        onClose={() => (showResolutionDialog = false)}
+      />
+    {/if}
   {/key}
 {:else}
   <Welcome

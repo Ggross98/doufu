@@ -342,7 +342,7 @@
     tab.regionFilter = value;
   }
 
-  function updateRender(patch: Partial<Project["render"]>, group?: string) {
+  export function updateRender(patch: Partial<Project["render"]>, group?: string) {
     tab.history.edit("render", () => {
       tab.render = { ...tab.render, ...patch };
     }, group);

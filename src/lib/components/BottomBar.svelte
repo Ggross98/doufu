@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { message, save } from "@tauri-apps/plugin-dialog";
   import type { Region } from "$lib/types";
-  import type { Project } from "$lib/project";
+  import { validResolution, type Project } from "$lib/project";
 
   export let audioFile: string | null = null;
   export let toUrl: (path: string) => string;
@@ -81,10 +81,7 @@
     canRenderImages &&
     hasTimedRegions &&
     outputPath.trim().length > 0 &&
-    Number.isFinite(targetWidth) &&
-    targetWidth > 0 &&
-    Number.isFinite(targetHeight) &&
-    targetHeight > 0 &&
+    validResolution(targetWidth, targetHeight) &&
     Number.isFinite(audioDuration) &&
     audioDuration > 0;
 
@@ -140,14 +137,9 @@
       return;
     }
 
-    const width = Math.floor(Number(targetWidth));
-    const height = Math.floor(Number(targetHeight));
-    if (
-      !Number.isFinite(width) ||
-      width <= 0 ||
-      !Number.isFinite(height) ||
-      height <= 0
-    ) {
+    const width = targetWidth;
+    const height = targetHeight;
+    if (!validResolution(width, height)) {
       renderError = "目标分辨率无效";
       return;
     }

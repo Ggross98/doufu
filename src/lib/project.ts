@@ -10,6 +10,11 @@ export const defaultRender = {
   audioEncoder: "aac",
 };
 
+export function validResolution(width: number, height: number) {
+  // Both the project file and the render command use Rust u32 dimensions.
+  return [width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 0xffffffff);
+}
+
 export type PdfSource = { path: string; pageCount: number };
 
 export type Project = {

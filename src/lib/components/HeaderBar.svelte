@@ -13,10 +13,13 @@
   export let canRedo: boolean;
   export let onPickScore: () => void;
   export let onPickAudio: () => void;
+  export let resolution: string;
+  export let onResolution: () => void;
 
   type MenuItem = {
     label: string;
     shortcut?: string;
+    value?: string;
     hint?: string;
     divider?: boolean;
     run?: () => void;
@@ -41,6 +44,7 @@
         { label: "重做", shortcut: "Ctrl+Y", run: canRedo ? () => onHistory("redo") : undefined },
         { label: "加载乐谱", divider: true, hint: "选择一份 PDF 或多张 PNG、JPG、WebP 图片", run: () => onPickScore() },
         { label: "加载音频", hint: "选择音频文件", run: () => onPickAudio() },
+        { label: "视频分辨率", divider: true, value: resolution, run: () => onResolution() },
       ] : [],
     },
     { label: "视图", items: [] },
@@ -155,6 +159,7 @@
               >
                 {item.label}
                 {#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
+                {#if item.value}<span class="value">{item.value}</span>{/if}
               </button>
             {/each}
           </div>
@@ -239,7 +244,7 @@
   .item:hover:enabled, .item:focus-visible {
     background: #25446f;
   }
-  kbd {
+  kbd, .value {
     color: #adbed6;
     font: 12px system-ui, sans-serif;
   }
