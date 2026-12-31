@@ -1,16 +1,17 @@
 import type { Region } from "$lib/types";
+import type { DialogFilter } from "@tauri-apps/plugin-dialog";
 
-export const imageFilter = {
+export const imageFilter: DialogFilter = {
   name: "Images",
   extensions: ["png", "jpg", "jpeg", "webp"],
-} as const;
+};
 
-export const pdfFilter = { name: "PDF", extensions: ["pdf"] } as const;
+export const pdfFilter: DialogFilter = { name: "PDF", extensions: ["pdf"] };
 
-export const audioFilter = {
+export const audioFilter: DialogFilter = {
   name: "Audio",
   extensions: ["mp3", "wav", "flac", "ogg", "m4a", "aac"],
-} as const;
+};
 
 export const REGION_COLOR = "#22d3ee";
 export const MIN_SIZE = 0.04;
